@@ -22,6 +22,7 @@ def main() -> None:
     p.add_argument("--start", default="2023-01-01")
     p.add_argument("--end", default="2023-07-01")
     p.add_argument("--test-days", type=int, default=28)
+    p.add_argument("--val-days", type=int, default=28, help="validation window used to pick the tree depth")
     p.add_argument("--out", default="results")
     p.add_argument("--memory", default="6g")
     a = p.parse_args()
@@ -33,7 +34,7 @@ def main() -> None:
     trips = clean_trips(read_trips(spark, trip_files), a.start, a.end)
     weather = read_weather(spark, str(Path(a.data) / "weather_central_park.csv.gz"))
     feats = zone_day_features(trips, weather).cache()
-    result = {"trips_used": trips.count(), **train_and_evaluate(feats, a.test_days)}
+    result = {"trips_used": trips.count(), **train_and_evaluate(feats, a.test_days, a.val_days)}
     Path(a.out).mkdir(exist_ok=True)
     (Path(a.out) / "demand_forecast.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))
