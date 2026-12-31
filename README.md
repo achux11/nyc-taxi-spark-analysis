@@ -1,4 +1,4 @@
-# NYC Taxi Demand & Pricing Analysis (PySpark)
+# NYC Taxi Demand & Pricing Analysis (PySpark) + Apache Beam Log Pipeline
 
 [![CI](https://github.com/achux11/nyc-taxi-spark-analysis/actions/workflows/ci.yml/badge.svg)](https://github.com/achux11/nyc-taxi-spark-analysis/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.11-blue)](https://www.python.org/)
@@ -10,6 +10,8 @@
 1. **Does rain change taxi demand?**
 2. **Does trip speed change what a rider pays, borough by borough?**
 3. **Does the day's temperature change how much riders tip?**
+
+> 🧩 **Part 2 — [Apache Beam log pipeline](beam_log_pipeline/README.md):** raw application logs (structured JSON and unstructured text) → parsed and validated in **Apache Beam** → **star schema** for **BigQuery**, with an anomaly-detection model scored **inside the pipeline**. Runs locally or on **Google Cloud Dataflow**. 200,000 lines processed with every line reconciled; anomaly precision raised from 41% to 88%.
 
 > 📊 **[View the interactive Tableau dashboard →](https://public.tableau.com/app/profile/achintya.vamshi.nudurupati1091/viz/NYCTaxiDemandPricing/NYCTaxiDemandPricing)**
 
@@ -101,6 +103,7 @@ src/taxi_analysis/
     charts.py               # PNG charts for each question
 tests/test_pipeline.py      # cleaning and analysis tests on small data
 notebooks/run_in_colab.ipynb
+beam_log_pipeline/          # Part 2: Apache Beam log pipeline -> BigQuery star schema (own README and tests)
 ```
 
 ## Limitations
