@@ -136,7 +136,7 @@ flowchart LR
 | Sent to `dead_letter` with a reason | 423 |
 | Lines lost | **0** (199,577 + 423 = 200,000) |
 | Anomaly precision, v1 → v2 (held-out data) | 41% → **88%** at the same ~51% recall |
-| Tests | 12 pytest tests, including Beam `TestPipeline` |
+| Tests | 15 pytest tests, including Beam `TestPipeline` and real nginx lines |
 
 > The service producing the logs is simulated; the logging, pipeline, data model, model and tests are real.
 

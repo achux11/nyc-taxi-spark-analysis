@@ -20,7 +20,7 @@ from apache_beam.options.pipeline_options import PipelineOptions, SetupOptions
 from logpipe.transforms import BadRecord, dims, features, parse_line, to_fact
 
 FACT_SCHEMA = ("event_id:STRING,event_ts:TIMESTAMP,date_key:INTEGER,service_key:INTEGER,endpoint_key:INTEGER,"
-               "region:STRING,status_code:INTEGER,latency_ms:FLOAT,response_bytes:INTEGER,user_hash:STRING,"
+               "region:STRING,status_code:INTEGER,latency_ms:FLOAT,response_bytes:INTEGER,user_hash:STRING,is_bot:BOOLEAN,"
                "anomaly_score:FLOAT,is_anomaly:BOOLEAN")
 DIM_SCHEMAS = {
     "dim_service": "service_key:INTEGER,service_name:STRING,owning_team:STRING",
@@ -28,7 +28,7 @@ DIM_SCHEMAS = {
     "dim_date": "date_key:INTEGER,date:DATE,day_of_week:STRING,is_weekend:BOOLEAN",
 }
 AGG_SCHEMA = ("date_key:INTEGER,service_key:INTEGER,requests:INTEGER,errors_5xx:INTEGER,"
-              "error_rate:FLOAT,p95_latency_ms:FLOAT,anomalies:INTEGER")
+              "error_rate:FLOAT,p95_latency_ms:FLOAT,bot_requests:INTEGER,anomalies:INTEGER")
 DEAD_SCHEMA = "raw_line:STRING,error:STRING"
 
 
@@ -70,18 +70,79 @@ class ScoreAnomaly(beam.DoFn):
             yield to_fact(rec, float(score), is_anom)
 
 
+class WriteFirestore(beam.DoFn):
+    """NoSQL serving layer: latest daily health per service as Firestore documents an app can read in ms."""
+
+    def __init__(self, project, collection):
+        self.project, self.collection = project, collection
+
+    def setup(self):
+        from google.cloud import firestore
+        self.db = firestore.Client(project=self.project)
+
+    def start_bundle(self):
+        self.batch, self.n = self.db.batch(), 0
+
+    def process(self, row):
+        doc = self.db.collection(self.collection).document(f"{row['service_key']}_{row['date_key']}")
+        self.batch.set(doc, row)
+        self.n += 1
+        if self.n == 400:                                  # Firestore allows 500 writes per batch
+            self.batch.commit()
+            self.batch, self.n = self.db.batch(), 0
+
+    def finish_bundle(self):
+        if self.n:
+            self.batch.commit()
+
+
 def p95(values):
     v = sorted(values)
-    return v[min(len(v) - 1, int(0.95 * len(v)))] if v else 0.0
+    return v[min(len(v) - 1, int(0.95 * len(v)))] if v else None     # None for logs without latency
+
+
+class DailyStats(beam.CombineFn):
+    """Daily rollup that never holds a day's rows in memory: running counts plus a capped latency sample.
+
+    A GroupByKey version kept every row of a (day, service) key on one worker, which breaks on hot keys
+    at millions of rows. A CombineFn is pre-aggregated on each worker before the shuffle.
+    """
+    SAMPLE = 5000
+
+    def create_accumulator(self):
+        return {"requests": 0, "errors_5xx": 0, "bot_requests": 0, "anomalies": 0, "lat": []}
+
+    def add_input(self, acc, r):
+        acc["requests"] += 1
+        acc["errors_5xx"] += r["status_code"] >= 500
+        acc["bot_requests"] += bool(r.get("is_bot", False))
+        acc["anomalies"] += bool(r["is_anomaly"])
+        if r["latency_ms"] is not None and len(acc["lat"]) < self.SAMPLE:
+            acc["lat"].append(r["latency_ms"])
+        return acc
+
+    def merge_accumulators(self, accs):
+        out = self.create_accumulator()
+        for a in accs:
+            for k in ("requests", "errors_5xx", "bot_requests", "anomalies"):
+                out[k] += a[k]
+            out["lat"] = (out["lat"] + a["lat"])[: self.SAMPLE]
+        return out
+
+    def extract_output(self, acc):
+        n = acc["requests"]
+        return {"requests": n, "errors_5xx": acc["errors_5xx"], "error_rate": round(acc["errors_5xx"] / n, 4) if n else 0.0,
+                "p95_latency_ms": p95(acc["lat"]), "bot_requests": acc["bot_requests"], "anomalies": acc["anomalies"]}
 
 
 def summarize(kv):
+    """Same output as the pipeline's combiner, for a list of rows (used in tests)."""
     (date_key, service_key), rows = kv
-    rows = list(rows)
-    errors = sum(r["status_code"] >= 500 for r in rows)
-    return {"date_key": date_key, "service_key": service_key, "requests": len(rows), "errors_5xx": errors,
-            "error_rate": round(errors / len(rows), 4), "p95_latency_ms": p95([r["latency_ms"] for r in rows]),
-            "anomalies": sum(r["is_anomaly"] for r in rows)}
+    fn = DailyStats()
+    acc = fn.create_accumulator()
+    for r in rows:
+        acc = fn.add_input(acc, r)
+    return {"date_key": date_key, "service_key": service_key, **fn.extract_output(acc)}
 
 
 def write(pcoll, name, schema, args):
@@ -112,9 +173,11 @@ def build(p, args):
 
     write(facts, "fact_request", FACT_SCHEMA, args)
     daily = (facts | "KeyDaily" >> beam.Map(lambda r: ((r["date_key"], r["service_key"]), r))
-                   | "GroupDaily" >> beam.GroupByKey()
-                   | "Summarize" >> beam.Map(summarize))
+                   | "CombineDaily" >> beam.CombinePerKey(DailyStats())
+                   | "Flatten" >> beam.Map(lambda kv: {"date_key": kv[0][0], "service_key": kv[0][1], **kv[1]}))
     write(daily, "agg_service_daily", AGG_SCHEMA, args)
+    if args.firestore_collection:
+        daily | "Firestore" >> beam.ParDo(WriteFirestore(args.firestore_project, args.firestore_collection))
     write(parsed[ParseLog.DEAD], "dead_letter", DEAD_SCHEMA, args)
     return facts, daily, parsed[ParseLog.DEAD]
 
@@ -126,6 +189,8 @@ def run(argv=None):
     ap.add_argument("--sink", choices=["local", "bigquery"], default="local")
     ap.add_argument("--output", default="out")
     ap.add_argument("--dataset", default="logs_dw")
+    ap.add_argument("--firestore_collection", default="", help="also write daily service health to Firestore")
+    ap.add_argument("--firestore_project", default=None)
     args, beam_args = ap.parse_known_args(argv)
     opts = PipelineOptions(beam_args)
     opts.view_as(SetupOptions).save_main_session = False

@@ -2,3 +2,7 @@ data/
 out/
 *.joblib
 *.egg-info/
+.venv/
+run_log.txt
+model_real_eval.json
+model_sim_eval.json

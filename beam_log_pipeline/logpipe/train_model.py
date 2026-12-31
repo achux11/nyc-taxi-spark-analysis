@@ -20,7 +20,8 @@ from logpipe.transforms import BadRecord, features, parse_line
 def load(pattern, limit):
     recs = []
     for path in sorted(glob.glob(pattern)):
-        with gzip.open(path, "rt") as f:
+        opener = gzip.open if path.endswith(".gz") else open
+        with opener(path, "rt", encoding="utf-8", errors="replace") as f:
             for line in f:
                 try:
                     recs.append(parse_line(line)[0])
@@ -38,8 +39,26 @@ def evaluate(model, baselines, recs, y):
     return int(pred.sum()), tp / max(int(pred.sum()), 1), tp / max(int(y.sum()), 1)
 
 
+def train_unlabeled(recs, out, flag_share):
+    """Real access logs have no ground truth: learn normal traffic and flag the most unusual share."""
+    baselines = {s: float(np.median([r["bytes"] for r in recs if r["service"] == s])) for s in {r["service"] for r in recs}}
+    X = np.array([features(r, baselines) for r in recs])
+    model = IsolationForest(n_estimators=200, random_state=7).fit(X)
+    scores = -model.score_samples(X)
+    threshold = float(np.quantile(scores, 1 - flag_share))
+    joblib.dump({"model": model, "baselines": baselines, "threshold": threshold}, out)
+    report = {"mode": "unlabeled real logs", "train_rows": len(recs), "sections": len(baselines),
+              "flag_share_target": flag_share, "bots_in_sample": round(float(np.mean([r["is_bot"] for r in recs])), 3),
+              "5xx_in_sample": round(float(np.mean([r["status"] >= 500 for r in recs])), 4)}
+    json.dump(report, open(out.replace(".joblib", "_eval.json"), "w"), indent=2)
+    print(json.dumps(report, indent=2))
+    return report
+
+
 def main(logs, labels_path, out, sample, contamination):
     recs = load(logs, sample)
+    if not labels_path or labels_path == "none":
+        return train_unlabeled(recs, out, flag_share=0.01)
     labels = set(open(labels_path).read().split())
     y = np.array([r["event_id"] in labels for r in recs])
     half = len(recs) // 2                               # train on first half, evaluate on second
@@ -89,7 +108,7 @@ def main(logs, labels_path, out, sample, contamination):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--logs", default="data/logs/*.gz")
-    ap.add_argument("--labels", default="data/incident_labels.txt")
+    ap.add_argument("--labels", default="data/incident_labels.txt", help="'none' for real, unlabeled logs")
     ap.add_argument("--out", default="model.joblib")
     ap.add_argument("--sample", type=int, default=200_000)
     ap.add_argument("--contamination", type=float, default=0.012, help="v1 baseline only")

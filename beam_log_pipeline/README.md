@@ -6,9 +6,12 @@ An **Apache Beam** pipeline that turns raw application logs into a **dimensional
 every request with a **machine learning model inside the pipeline**, and runs either locally or on **Google Cloud
 Dataflow** writing to **BigQuery**.
 
-> **What is real and what is simulated:** the web service is simulated (`generate_logs.py`), so the traffic and the
-> injected incidents are synthetic. The logging, the pipeline, the data model, the model and the tests are real and run
-> end to end.
+It runs on two kinds of input:
+
+| Input | What it is | Why |
+|---|---|---|
+| **Real logs** | ~3.3 GB of nginx access logs from an e-commerce site ([Zaker 2019, Harvard Dataverse](https://doi.org/10.7910/DVN/3QBYB5)) | Real traffic: messy URLs, bots, real error patterns |
+| **Simulated logs** | An instrumented service (`generate_logs.py`) writing JSON, legacy plain-text and corrupt lines, with injected incidents | Ground truth, so the anomaly model can be scored for precision and recall |
 
 ```mermaid
 flowchart LR
@@ -27,11 +30,12 @@ flowchart LR
 | Step | Detail |
 |---|---|
 | **Instrumented logging** | The simulated service emits one log line per request: structured JSON, plus a legacy service that still logs **unstructured plain text**, plus ~0.2% corrupt lines |
-| **Parse and validate** | One `DoFn` handles both formats (JSON and regex), checks types and ranges, and sends anything unusable to a **dead-letter table with the reason** instead of dropping it |
+| **Parse and validate** | One `DoFn` handles three formats (JSON, legacy text, nginx combined log), checks types and ranges, flags bots by user agent, and sends anything unusable to a **dead-letter table with the reason** instead of dropping it |
 | **Dimensional model** | Star schema: `fact_request` (one row per request) joined to `dim_service`, `dim_endpoint`, `dim_date` through **stable hashed surrogate keys**, identical on every worker and every run |
 | **ML in the pipeline** | An IsolationForest model is loaded **once per worker** (`DoFn.setup`) and scores requests in **batches** (`BatchElements`) |
-| **Rollups** | `agg_service_daily`: requests, 5xx error rate, p95 latency and anomalies per service per day |
-| **Privacy** | Raw user ids are hashed before they reach the warehouse |
+| **Rollups** | `agg_service_daily`: requests, 5xx error rate, p95 latency, bot requests and anomalies per service per day, built with a **`CombineFn`** so no worker ever holds a whole day of rows (a `GroupByKey` version would break on hot keys at millions of rows) |
+| **NoSQL serving layer** | The daily rollup is also written to **Firestore** documents, so an app or alerting job can read a service's health in milliseconds without querying the warehouse |
+| **Privacy** | Raw user ids and IP addresses are hashed before they reach the warehouse |
 | **BigQuery** | `fact_request` is partitioned by day and clustered by service and status (`sql/star_schema.sql`) |
 
 ## Results (local run, 200,000 log lines)
@@ -71,12 +75,20 @@ pip install -r requirements.txt
 python -m logpipe.generate_logs --events 200000 --out data/logs --shards 4
 python -m logpipe.train_model --logs "data/logs/*.gz" --labels data/incident_labels.txt --out model.joblib
 python -m logpipe.pipeline --input "data/logs/*.gz" --model model.joblib --sink local --output out
-pytest -q                                   # 12 tests
+pytest -q                                   # 15 tests
 ```
 
-## Run it on Google Cloud (Dataflow + BigQuery)
+## Run it on Google Cloud (Dataflow + BigQuery + Firestore)
 
-From **Cloud Shell** (a Linux terminal in the browser), inside `beam_log_pipeline/`:
+One command from **Cloud Shell** (a Linux terminal in the browser) does everything: creates the resources, downloads
+the real logs, trains both models, runs both Dataflow jobs and prints the results:
+
+```bash
+git clone https://github.com/achux11/nyc-taxi-spark-analysis && cd nyc-taxi-spark-analysis/beam_log_pipeline
+bash run_on_gcp.sh 2>&1 | tee run_log.txt
+```
+
+Or step by step, inside `beam_log_pipeline/`:
 
 ```bash
 export PROJECT=$(gcloud config get-value project) REGION=us-central1 BUCKET=$PROJECT-logs
@@ -105,9 +117,9 @@ Then run the queries in `sql/exploratory_queries.sql` in the BigQuery console.
 
 ## Tests (`tests/test_beam_pipeline.py`)
 
-12 pytest tests: both log formats parse, 5 kinds of bad lines are rejected, surrogate keys are stable, fact rows link
+15 pytest tests: all three log formats parse (including real nginx lines), 5 kinds of bad lines are rejected, surrogate keys are stable, fact rows link
 to their dimensions and never contain raw user ids, the Beam `ParDo` routes bad lines to dead letter
-(`TestPipeline` + `assert_that`), and the daily rollup computes error rate and p95 correctly.
+(`TestPipeline` + `assert_that`), and the daily rollup computes error rate, p95 and bot counts correctly, with or without latency.
 
 ## Project layout
 
@@ -115,7 +127,9 @@ to their dimensions and never contain raw user ids, the Beam `ParDo` routes bad 
 logpipe/generate_logs.py   simulated instrumented service (JSON + legacy text + corrupt lines, injected incidents)
 logpipe/transforms.py      parsing, validation, surrogate keys, features, fact and dimension rows
 logpipe/train_model.py     IsolationForest training, v1 vs v2 evaluation, F1-tuned threshold
-logpipe/pipeline.py        Apache Beam pipeline (DirectRunner or DataflowRunner; local files or BigQuery)
+logpipe/pipeline.py        Apache Beam pipeline (DirectRunner or DataflowRunner; local files, BigQuery, Firestore)
+scripts/fetch_real_logs.py downloads the real access log from Harvard Dataverse and stages it in Cloud Storage
+run_on_gcp.sh              one-command Google Cloud run
 sql/star_schema.sql        BigQuery DDL: partitioned, clustered fact table + dimensions
 sql/exploratory_queries.sql
 tests/test_beam_pipeline.py

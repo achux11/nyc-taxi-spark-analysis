@@ -16,6 +16,23 @@ TEXT_LINE = ("2026-12-03T10:15:00.000000Z us-east1 catalog GET /api/item status=
              "bytes=800 user=u7 id=deadbeef01")
 
 
+NGINX_LINE = ('54.36.149.41 - - [22/Jan/2019:03:56:14 +0330] "GET /filter/27|13%20%D9%85,p53 HTTP/1.1" 200 30577 '
+              '"-" "Mozilla/5.0 (compatible; AhrefsBot/6.1; +http://ahrefs.com/robot/)" "-"')
+
+
+def test_parses_real_nginx_combined_format():
+    rec, fmt = parse_line(NGINX_LINE)
+    assert fmt == "nginx" and rec["status"] == 200 and rec["bytes"] == 30577
+    assert rec["service"] == "filter" and rec["path"] == "/filter/{param}" and rec["is_bot"] is True
+    assert rec["latency_ms"] is None and rec["ts"].utcoffset().total_seconds() == 3.5 * 3600
+
+
+def test_nginx_fact_hides_ip_and_has_no_latency():
+    rec, _ = parse_line(NGINX_LINE)
+    fact = to_fact(rec, 0.1, False)
+    assert "54.36.149.41" not in json.dumps(fact) and fact["latency_ms"] is None and fact["is_bot"] is True
+
+
 def test_parses_structured_json():
     rec, fmt = parse_line(JSON_LINE)
     assert fmt == "json" and rec["status"] == 200 and rec["latency_ms"] == 180.5
@@ -70,3 +87,9 @@ def test_daily_summary_counts_errors_and_p95():
     s = summarize(((20261203, 1), rows))
     assert s["requests"] == 20 and s["errors_5xx"] == 1 and s["anomalies"] == 1
     assert s["error_rate"] == 0.05 and s["p95_latency_ms"] == 900.0
+
+
+def test_daily_summary_without_latency_reports_none():
+    rows = [{"status_code": 200, "latency_ms": None, "is_anomaly": False, "is_bot": True}] * 3
+    s = summarize(((20190122, 1), rows))
+    assert s["p95_latency_ms"] is None and s["bot_requests"] == 3
