@@ -80,13 +80,13 @@ pytest -q                                   # 15 tests
 
 ## Free run: no billing (Cloud Shell + BigQuery sandbox)
 
-Runs the same pipeline on real logs without a billing account: Cloud Shell (a free Linux VM) downloads the real
-nginx log, the Beam DirectRunner processes the first 1,000,000 lines, and every output table is loaded into the
-free BigQuery sandbox (tables expire after 60 days).
+Runs the pipeline without a billing account: Cloud Shell (a free Linux VM) generates 1,000,000 simulated log lines,
+the Beam DirectRunner processes them, and every output table is loaded into the free BigQuery sandbox
+(tables expire after 60 days). The script prints the model's precision and recall and the line-by-line reconciliation.
 
 ```bash
 git clone https://github.com/achux11/nyc-taxi-spark-analysis && cd nyc-taxi-spark-analysis/beam_log_pipeline
-bash run_free.sh 2>&1 | tee run_log.txt          # LINES=2000000 bash run_free.sh for more
+bash run_free.sh 2>&1 | tee run_log.txt          # EVENTS=2000000 bash run_free.sh for more
 ```
 
 ## Run it on Google Cloud (Dataflow + BigQuery + Firestore)
