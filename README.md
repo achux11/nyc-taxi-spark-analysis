@@ -1,23 +1,44 @@
-# NYC Taxi Demand & Pricing Analysis (PySpark) + Apache Beam Log Pipeline
+# NYC Taxi Demand & Pricing (PySpark) + Apache Beam Log Pipeline
 
 [![CI](https://github.com/achux11/nyc-taxi-spark-analysis/actions/workflows/ci.yml/badge.svg)](https://github.com/achux11/nyc-taxi-spark-analysis/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/Python-3.11-blue)](https://www.python.org/)
-[![Spark](https://img.shields.io/badge/Apache%20Spark-3.5-orange)](https://spark.apache.org/docs/3.5.3/api/python/)
+[![Python](https://img.shields.io/badge/Python-3.11-blue?logo=python&logoColor=white)](https://www.python.org/)
+[![Spark](https://img.shields.io/badge/Apache%20Spark-3.5-E25A1C?logo=apachespark&logoColor=white)](https://spark.apache.org/docs/3.5.3/api/python/)
+[![Apache Beam](https://img.shields.io/badge/Apache%20Beam-2.x-F26B00)](https://beam.apache.org/)
+[![BigQuery](https://img.shields.io/badge/BigQuery-star%20schema-4285F4?logo=googlecloud&logoColor=white)](beam_log_pipeline/sql/star_schema.sql)
 [![Tableau](https://img.shields.io/badge/Tableau-Dashboard-E97627?logo=tableau&logoColor=white)](https://public.tableau.com/app/profile/achintya.vamshi.nudurupati1091/viz/NYCTaxiDemandPricing/NYCTaxiDemandPricing)
 
-**Does rain bring more taxi riders?** What drives taxi demand and fares in New York City? This project joins NYC taxi trip records with zone and weather data in **Apache Spark**, answers three business questions, and presents the results in a **Tableau dashboard**:
+Two distributed data pipelines in one repo: **Part 1** answers business questions about New York taxi demand with
+**Apache Spark**, and **Part 2** turns raw application logs into a **BigQuery star schema** with **Apache Beam**,
+scoring every request with a machine learning model inside the pipeline.
+
+## At a glance
+
+| | Part 1: NYC Taxi Demand (Spark) | Part 2: Log Analytics Pipeline (Beam) |
+|---|---|---|
+| **Question** | Does rain bring more taxi riders? What drives fares and tips? | Can raw, messy logs become a clean warehouse model with anomalies flagged? |
+| **Data** | 6 months of real NYC TLC trips (~300 MB Parquet), zones, NOAA weather | 200,000 log lines from a simulated instrumented service: JSON, plain text and corrupt lines |
+| **Stack** | PySpark, Spark SQL, Tableau | Apache Beam, BigQuery, Google Cloud Dataflow, scikit-learn |
+| **Key result** | Heavy-rain days had **12% more trips** (125K vs. 112K) | **Every line reconciled** (199,577 loaded + 423 dead-lettered); anomaly precision **41% → 88%** |
+| **Read more** | [Part 1 below](#part-1-nyc-taxi-demand--pricing-spark) | [beam_log_pipeline/README.md](beam_log_pipeline/README.md) |
+
+> 📊 **[Open the interactive Tableau dashboard →](https://public.tableau.com/app/profile/achintya.vamshi.nudurupati1091/viz/NYCTaxiDemandPricing/NYCTaxiDemandPricing)**
+
+**Contents:** [Part 1](#part-1-nyc-taxi-demand--pricing-spark) · [Data](#data) · [Pipeline](#pipeline) · [Run it](#run-it) · [Findings](#findings) · [Part 2](#part-2-log-analytics-pipeline-apache-beam) · [Project structure](#project-structure) · [Limitations](#limitations)
+
+---
+
+# Part 1: NYC Taxi Demand & Pricing (Spark)
+
+**Does rain bring more taxi riders?** This part joins NYC taxi trip records with zone and weather data in
+**Apache Spark**, answers three business questions, and presents the results in a **Tableau dashboard**:
 
 1. **Does rain change taxi demand?**
 2. **Does trip speed change what a rider pays, borough by borough?**
 3. **Does the day's temperature change how much riders tip?**
 
-> 🧩 **Part 2 — [Apache Beam log pipeline](beam_log_pipeline/README.md):** raw application logs (structured JSON and unstructured text) → parsed and validated in **Apache Beam** → **star schema** for **BigQuery**, with an anomaly-detection model scored **inside the pipeline**. Runs locally or on **Google Cloud Dataflow**. 200,000 lines processed with every line reconciled; anomaly precision raised from 41% to 88%.
-
-> 📊 **[View the interactive Tableau dashboard →](https://public.tableau.com/app/profile/achintya.vamshi.nudurupati1091/viz/NYCTaxiDemandPricing/NYCTaxiDemandPricing)**
-
-> **About this repo:** this analysis started as my Big Data course project at UT Dallas (Fall 2025), built with Hive and Spark. The original code was lost, so I rebuilt it from scratch in PySpark. It answers the same three questions on public data, and anyone can rerun it.
-
----
+> **About this part:** it started as my Big Data course project at UT Dallas, built with Hive and Spark. The original
+> code was lost, so I rebuilt it from scratch in PySpark in **November 2026**. It answers the same three questions on
+> public data, and anyone can rerun it.
 
 ## Data
 
@@ -73,9 +94,9 @@ pytest -q                                              # tests use small hand-ma
 ```
 Results are written to `results/`: one CSV and one chart per question, plus a `summary.md`.
 
-## Findings from the original course project
+## Findings
 
-From the Fall 2025 course version (Hive + Spark on the TLC trip data, zone lookup and NOAA weather), visualized in **Tableau Public**:
+From the original course version (Hive + Spark on the TLC trip data, zone lookup and NOAA weather), visualized in **Tableau Public**:
 
 [![NYC Taxi Demand & Pricing dashboard in Tableau](https://public.tableau.com/static/images/NY/NYCTaxiDemandPricing/NYCTaxiDemandPricing/1.png)](https://public.tableau.com/app/profile/achintya.vamshi.nudurupati1091/viz/NYCTaxiDemandPricing/NYCTaxiDemandPricing)
 
@@ -90,6 +111,36 @@ From the Fall 2025 course version (Hive + Spark on the TLC trip data, zone looku
 **Recommendations:** use rain forecasts to send more taxis to busy zones before storms, and consider rain-based dynamic pricing. Don't forecast tips from temperature; trip and zone patterns matter far more.
 
 *A run of this rebuilt version saves the results as CSVs and charts in `results/`, ready to load into Tableau. Its numbers can differ slightly from the course version, since the months and cleaning rules may not match exactly.*
+
+---
+
+# Part 2: Log Analytics Pipeline (Apache Beam)
+
+An **Apache Beam** pipeline that turns raw application logs into a **star schema** for **BigQuery** and scores every
+request with an anomaly-detection model **inside the pipeline**. It runs locally or on **Google Cloud Dataflow**.
+Full details, results and run commands: **[beam_log_pipeline/README.md](beam_log_pipeline/README.md)**.
+
+```mermaid
+flowchart LR
+    A[Instrumented service<br/>JSON + text logs] --> B[Parse + validate]
+    B -->|bad lines| D[dead_letter<br/>with reason]
+    B -->|ok| E[Batch + score<br/>IsolationForest]
+    E --> F[fact_request]
+    B --> G[dim_service · dim_endpoint · dim_date]
+    F --> H[agg_service_daily]
+```
+
+| Result (200,000 log lines) | Value |
+|---|---|
+| Loaded to `fact_request` | 199,577 |
+| Sent to `dead_letter` with a reason | 423 |
+| Lines lost | **0** (199,577 + 423 = 200,000) |
+| Anomaly precision, v1 → v2 (held-out data) | 41% → **88%** at the same ~51% recall |
+| Tests | 12 pytest tests, including Beam `TestPipeline` |
+
+> The service producing the logs is simulated; the logging, pipeline, data model, model and tests are real.
+
+---
 
 ## Project structure
 
@@ -111,3 +162,5 @@ beam_log_pipeline/          # Part 2: Apache Beam log pipeline -> BigQuery star 
 - Correlation is not cause. Rainy days also differ in season and day of week.
 - Weather comes from one station (Central Park) for the whole city.
 - Tip analysis covers card trips only.
+- Part 2's log data comes from a simulated service, and the request-level model catches only about half of the injected
+  5xx bursts; time-window features (errors per service per minute) are the next step.
