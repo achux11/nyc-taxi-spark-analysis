@@ -196,3 +196,29 @@ beam_log_pipeline/          # Part 2: Apache Beam log pipeline -> BigQuery star 
 - Tip analysis covers card trips only.
 - Part 2's log data comes from a simulated service, and the request-level model catches only about half of the injected
   5xx bursts; time-window features (errors per service per minute) are the next step.
+
+## Part 3: Scala data audit (`scala_audit/`)
+
+The Python cleaning step drops bad rows. The Scala audit does the opposite: it keeps **every** raw trip,
+labels the first rule each bad row breaks (missing field, outside the month, bad distance, bad duration,
+non-positive fare, negative tip, impossible speed), and refuses to finish unless
+**raw = passed + rejected**. Rejected rows are written out with their reason, so nothing disappears silently.
+
+```bash
+cd scala_audit
+sbt test package          # 3 ScalaTest tests on small hand-made trips
+spark-submit --class taxiaudit.RunAudit target/scala-2.12/taxi-data-audit_2.12-1.0.0.jar \
+  ../data/trips/yellow_2023-04.parquet 2023-04-01 2023-05-01 out/
+```
+
+## Releasing
+
+1. Every change goes in through CI: all three jobs (Python, Beam, Scala) must pass on `main`.
+2. Add the change to `CHANGELOG.md` under a new version, using Semantic Versioning.
+3. Tag and publish the release:
+
+```bash
+git tag -a v1.1.0 -m "v1.1.0: Scala data audit"
+git push origin v1.1.0
+gh release create v1.1.0 --title "v1.1.0" --notes-from-tag
+```

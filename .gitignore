@@ -6,3 +6,5 @@ metastore_db/
 derby.log
 .ipynb_checkpoints/
 .pytest_cache/
+scala_audit/target/
+scala_audit/project/target/
