@@ -16,9 +16,9 @@ scoring every request with a machine learning model inside the pipeline.
 | | Part 1: NYC Taxi Demand (Spark) | Part 2: Log Analytics Pipeline (Beam) |
 |---|---|---|
 | **Question** | Does rain bring more taxi riders? What drives fares and tips? | Can raw, messy logs become a clean warehouse model with anomalies flagged? |
-| **Data** | 6 months of real NYC TLC trips (~300 MB Parquet), zones, NOAA weather | 200,000 log lines from a simulated instrumented service: JSON, plain text and corrupt lines |
+| **Data** | 6 months of real NYC TLC trips (~300 MB Parquet), zones, NOAA weather | 1,000,000 log lines from a simulated instrumented service: JSON, plain text and corrupt lines |
 | **Stack** | PySpark, Spark SQL, Spark MLlib, Tableau | Apache Beam, BigQuery, Google Cloud Dataflow, scikit-learn |
-| **Key result** | Heavy-rain days had **12% more trips** (125K vs. 112K) | **Every line reconciled** (199,577 loaded + 423 dead-lettered); anomaly precision **41% → 88%** |
+| **Key result** | Heavy-rain days had **12% more trips** (125K vs. 112K) | **Every line reconciled in BigQuery** (997,984 loaded + 2,016 dead-lettered); anomaly F1 **0.45 → 0.61** |
 | **Read more** | [Part 1 below](#part-1-nyc-taxi-demand--pricing-spark) | [beam_log_pipeline/README.md](beam_log_pipeline/README.md) |
 
 > 📊 **[Open the interactive Tableau dashboard →](https://public.tableau.com/app/profile/achintya.vamshi.nudurupati1091/viz/NYCTaxiDemandPricing/NYCTaxiDemandPricing)**
@@ -159,12 +159,13 @@ flowchart LR
     F --> H[agg_service_daily]
 ```
 
-| Result (200,000 log lines) | Value |
+| Result (1,000,000 log lines) | Value |
 |---|---|
-| Loaded to `fact_request` | 199,577 |
-| Sent to `dead_letter` with a reason | 423 |
-| Lines lost | **0** (199,577 + 423 = 200,000) |
-| Anomaly precision, v1 → v2 (held-out data) | 41% → **88%** at the same ~51% recall |
+| Loaded to `fact_request` | 997,984 |
+| Sent to `dead_letter` with a reason | 2,016 |
+| Lines lost | **0** (997,984 + 2,016 = 1,000,000, checked with SQL in BigQuery) |
+| Runtime (DirectRunner, 2 processes, laptop) | 62 seconds |
+| Anomaly model, v1 → v2 (held-out data) | F1 0.45 → **0.61**, recall 51% → **94%** |
 | Tests | 15 pytest tests, including Beam `TestPipeline` and real nginx lines |
 
 > The service producing the logs is simulated; the logging, pipeline, data model, model and tests are real.

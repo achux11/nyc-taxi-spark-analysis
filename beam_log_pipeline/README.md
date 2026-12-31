@@ -38,25 +38,32 @@ flowchart LR
 | **Privacy** | Raw user ids and IP addresses are hashed before they reach the warehouse |
 | **BigQuery** | `fact_request` is partitioned by day and clustered by service and status (`sql/star_schema.sql`) |
 
-## Results (local run, 200,000 log lines)
+## Results (1,000,000 log lines, loaded into BigQuery)
+
+Run with `bash run_free.sh`: Beam DirectRunner, then every table loaded into the BigQuery sandbox.
 
 | Check | Result |
 |---|---|
-| Lines read | 200,000 (169,637 JSON, 29,940 plain text, 423 corrupt) |
-| Loaded to `fact_request` | **199,577** |
-| Routed to `dead_letter` | **423**, all with a reason (`invalid json`) |
-| Reconciliation | 199,577 + 423 = 200,000, **no line silently lost** |
-| Runtime (DirectRunner, laptop-class machine) | 29 seconds |
+| Lines read | 1,000,000 (848,294 JSON, 149,690 plain text, 2,016 corrupt; 9,979 in injected incidents) |
+| Loaded to `fact_request` | **997,984** |
+| Routed to `dead_letter` | **2,016**, all with a reason (`invalid json`) |
+| Reconciliation | 997,984 + 2,016 = 1,000,000, **no line silently lost**, confirmed with SQL in BigQuery |
+| Runtime (DirectRunner, 2 processes, laptop) | 62 seconds |
+| Tables in BigQuery | `fact_request`, `dead_letter`, `dim_service` (4), `dim_endpoint` (10), `dim_date` (14), `agg_service_daily` (56) |
 
 ### Anomaly model: the failure and the fix
 
 The incidents (latency spikes and 5xx bursts) were injected on purpose, so the model can be scored against ground truth.
-It trains on the first half of the logs and is evaluated on the second half, which it never sees.
+It trains on 200,000 rows and is evaluated on 200,000 held-out rows it never sees (1,954 incident requests).
 
-| Version | Precision | Recall |
-|---|---|---|
-| v1: raw latency | 41.0% | 50.3% |
-| v2: latency relative to each service's median + alert threshold tuned for F1 on a validation split | **87.7%** | **51.4%** |
+| Version | Precision | Recall | F1 |
+|---|---|---|---|
+| v1: raw latency | 40.0% | 50.5% | 0.45 |
+| v2: latency relative to each service's median + alert threshold tuned for F1 on a validation split | 45.4% | **94.3%** | **0.61** |
+
+On an earlier 200,000-line run, the F1-tuned threshold landed elsewhere (v2: 87.7% precision, 51.4% recall, F1 0.65).
+F1 improved by a similar amount both times, but the precision/recall split depends on where the threshold falls, so a
+production alert would fix the threshold to the cost of a missed incident vs. a false page rather than tune it on F1.
 
 **What went wrong in v1:** checkout is naturally ~3x slower than catalog, so raw latency made the model flag normal
 checkout traffic and miss spikes on fast services. Measuring latency against each service's own median (learned on
