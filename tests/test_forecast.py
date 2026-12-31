@@ -18,7 +18,7 @@ def spark():
     yield s
 
 
-def make_data(spark, days=70):
+def make_data(spark, days=110):
     rng = random.Random(0)
     start = date(2023, 1, 1)
     trips, weather = [], []
@@ -40,11 +40,11 @@ def test_features_have_lags_and_drop_tiny_zones(spark):
     f = zone_day_features(t, w)
     assert sorted(r.zone for r in f.select("zone").distinct().collect()) == [1, 2, 3]
     row = f.filter("zone = 1").orderBy("trip_date").first()
-    assert row.lag7 is not None and row.avg_prev7 is not None      # first 7 days dropped: no history yet
+    assert row.lag14 is not None and row.avg_prev7 > 0 and row.ratio > 0        # first 14 days dropped: no history yet
 
 
 def test_mllib_forecast_beats_same_day_last_week(spark):
     t, w = make_data(spark)
-    r = train_and_evaluate(zone_day_features(t, w), test_days=14)
+    r = train_and_evaluate(zone_day_features(t, w), test_days=14, val_days=14)
     assert r["zones"] == 3 and r["test_rows"] == 3 * 14
     assert r["wape_gbt"] < r["wape_same_day_last_week"]             # weather + weekly pattern are learnable

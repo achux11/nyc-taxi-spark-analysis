@@ -98,8 +98,13 @@ Results are written to `results/`: one CSV and one chart per question, plus a `s
 
 `run_forecast.py` forecasts **daily trips for each pickup zone** with an **MLlib** pipeline
 (`StringIndexer → OneHotEncoder → VectorAssembler → GBTRegressor`) using the zone, day of week, weather and the
-zone's own recent history (same day last week, average of the previous 7 days). It is compared with the usual
-**"same day last week"** forecast on the last 28 days, which the model never trains on.
+zone's own recent history (yesterday, same day last week, two weeks ago, average of the previous 7 days). It is
+compared with the usual **"same day last week"** forecast.
+
+The model predicts **today's trips relative to the zone's 7-day average**, so busy and quiet zones share one scale.
+A first version that predicted raw trip counts lost to the baseline (13.2% vs. 11.4% error on 9.8M trips); the
+relative target and the extra lags were the fix. Tree depth is chosen on a **validation window**, and the final
+**test window is scored once**.
 
 ```bash
 python run_forecast.py --start 2023-01-01 --end 2023-07-01      # writes results/demand_forecast.json
