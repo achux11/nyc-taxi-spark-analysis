@@ -17,13 +17,13 @@ scoring every request with a machine learning model inside the pipeline.
 |---|---|---|
 | **Question** | Does rain bring more taxi riders? What drives fares and tips? | Can raw, messy logs become a clean warehouse model with anomalies flagged? |
 | **Data** | 6 months of real NYC TLC trips (~300 MB Parquet), zones, NOAA weather | 200,000 log lines from a simulated instrumented service: JSON, plain text and corrupt lines |
-| **Stack** | PySpark, Spark SQL, Tableau | Apache Beam, BigQuery, Google Cloud Dataflow, scikit-learn |
+| **Stack** | PySpark, Spark SQL, Spark MLlib, Tableau | Apache Beam, BigQuery, Google Cloud Dataflow, scikit-learn |
 | **Key result** | Heavy-rain days had **12% more trips** (125K vs. 112K) | **Every line reconciled** (199,577 loaded + 423 dead-lettered); anomaly precision **41% → 88%** |
 | **Read more** | [Part 1 below](#part-1-nyc-taxi-demand--pricing-spark) | [beam_log_pipeline/README.md](beam_log_pipeline/README.md) |
 
 > 📊 **[Open the interactive Tableau dashboard →](https://public.tableau.com/app/profile/achintya.vamshi.nudurupati1091/viz/NYCTaxiDemandPricing/NYCTaxiDemandPricing)**
 
-**Contents:** [Part 1](#part-1-nyc-taxi-demand--pricing-spark) · [Data](#data) · [Pipeline](#pipeline) · [Run it](#run-it) · [Findings](#findings) · [Part 2](#part-2-log-analytics-pipeline-apache-beam) · [Project structure](#project-structure) · [Limitations](#limitations)
+**Contents:** [Part 1](#part-1-nyc-taxi-demand--pricing-spark) · [Data](#data) · [Pipeline](#pipeline) · [Run it](#run-it) · [Forecast](#demand-forecast-per-zone-spark-mllib) · [Findings](#findings) · [Part 2](#part-2-log-analytics-pipeline-apache-beam) · [Project structure](#project-structure) · [Limitations](#limitations)
 
 ---
 
@@ -94,6 +94,20 @@ pytest -q                                              # tests use small hand-ma
 ```
 Results are written to `results/`: one CSV and one chart per question, plus a `summary.md`.
 
+## Demand forecast per zone (Spark MLlib)
+
+`run_forecast.py` forecasts **daily trips for each pickup zone** with an **MLlib** pipeline
+(`StringIndexer → OneHotEncoder → VectorAssembler → GBTRegressor`) using the zone, day of week, weather and the
+zone's own recent history (same day last week, average of the previous 7 days). It is compared with the usual
+**"same day last week"** forecast on the last 28 days, which the model never trains on.
+
+```bash
+python run_forecast.py --start 2023-01-01 --end 2023-07-01      # writes results/demand_forecast.json
+```
+
+Metric: **WAPE** (share of trips the forecast gets wrong). Zones averaging fewer than 20 trips a day are left out,
+because percentage errors on tiny zones are meaningless.
+
 ## Findings
 
 From the original course version (Hive + Spark on the TLC trip data, zone lookup and NOAA weather), visualized in **Tableau Public**:
@@ -152,7 +166,10 @@ src/taxi_analysis/
     clean.py                # cleaning rules
     analysis.py             # Spark SQL for the three questions
     charts.py               # PNG charts for each question
+run_forecast.py             # MLlib demand forecast per zone
+src/taxi_analysis/forecast.py  # features, MLlib pipeline, WAPE vs. same-day-last-week
 tests/test_pipeline.py      # cleaning and analysis tests on small data
+tests/test_forecast.py      # forecast tests on small hand-made data
 notebooks/run_in_colab.ipynb
 beam_log_pipeline/          # Part 2: Apache Beam log pipeline -> BigQuery star schema (own README and tests)
 ```
