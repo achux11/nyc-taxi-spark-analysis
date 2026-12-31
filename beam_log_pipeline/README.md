@@ -73,6 +73,33 @@ training rows only) fixed most false alarms. The threshold is chosen on a valida
 Many incidents are 5xx bursts with only moderately higher latency, which look like normal 5xx errors one request at a
 time. Time-window features (errors per service per minute) are the natural next step to raise precision.
 
+## Streaming mode: per-service health in 1-minute windows (`logpipe/streaming.py`)
+
+The batch pipeline builds the star schema once over a day of logs. The streaming mode answers "how is each service
+doing right now?" as logs arrive. Every request is stamped with its own event time, grouped into fixed 1-minute windows
+per service, and summarized as requests, 5xx errors, error rate and slowest latency.
+
+| Behavior | How |
+|---|---|
+| On-time result | emitted when the watermark passes the end of the minute |
+| Late data | lines up to 5 minutes late update the minute again (accumulating late pane), so the number is corrected, not lost |
+| Very late data | dropped by Beam after the allowed lateness, never mixed into the wrong minute |
+| Bad lines | dead-letter output, as in the batch pipeline |
+| Source | Pub/Sub on Dataflow (`--input_topic`), or a replay of log files for local runs |
+
+3 tests use Beam's `TestStream` to control the watermark: on-time panes, a late 500 error updating its minute,
+data past the allowed lateness being dropped, and dead-letter routing.
+
+Local replay of 1,000,000 simulated lines (DirectRunner, 2 processes): **80,640 per-service-minute rows in 30 seconds**
+(4 services x 14 days x 1,440 minutes), and 997,984 requests + 2,016 dead-lettered lines = 1,000,000.
+
+```bash
+python -m logpipe.streaming --input "data/logs/*.gz" --output out_stream
+```
+
+> Note: the simulator spreads incidents evenly over time, so these windows do not raise the anomaly model's precision.
+> Real incidents cluster in time; per-minute error rates are the feature to add once logs with real bursts are available.
+
 ## Run it
 
 ```bash
@@ -135,7 +162,7 @@ Then run the queries in `sql/exploratory_queries.sql` in the BigQuery console.
 
 ## Tests (`tests/test_beam_pipeline.py`)
 
-15 pytest tests: all three log formats parse (including real nginx lines), 5 kinds of bad lines are rejected, surrogate keys are stable, fact rows link
+18 pytest tests: all three log formats parse (including real nginx lines), 5 kinds of bad lines are rejected, surrogate keys are stable, fact rows link
 to their dimensions and never contain raw user ids, the Beam `ParDo` routes bad lines to dead letter
 (`TestPipeline` + `assert_that`), and the daily rollup computes error rate, p95 and bot counts correctly, with or without latency.
 

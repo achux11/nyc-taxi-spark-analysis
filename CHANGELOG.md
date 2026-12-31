@@ -3,6 +3,12 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org):
 MAJOR for breaking changes, MINOR for new features, PATCH for fixes.
 
+## [1.2.0] - 2026-12-31
+### Added
+- Beam streaming mode (`logpipe/streaming.py`): 1-minute event-time windows per service, watermark, accumulating
+  late panes for data up to 5 minutes late, dead-letter output, Pub/Sub source for Dataflow. 3 TestStream tests.
+- Free run (`run_free.sh`): 1,000,000 simulated lines through the DirectRunner into the BigQuery sandbox.
+
 ## [1.1.0] - 2026-12-31
 ### Added
 - `scala_audit/`: a Scala Spark data audit for raw trips. It keeps every row, labels the first

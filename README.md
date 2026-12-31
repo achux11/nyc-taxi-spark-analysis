@@ -166,7 +166,8 @@ flowchart LR
 | Lines lost | **0** (997,984 + 2,016 = 1,000,000, checked with SQL in BigQuery) |
 | Runtime (DirectRunner, 2 processes, laptop) | 62 seconds |
 | Anomaly model, v1 → v2 (held-out data) | F1 0.45 → **0.61**, recall 51% → **94%** |
-| Tests | 15 pytest tests, including Beam `TestPipeline` and real nginx lines |
+| Streaming mode | 1-minute event-time windows, watermark, late-data updates; 1,000,000 lines -> 80,640 service-minute rows in 30 s |
+| Tests | 18 pytest tests, including Beam `TestPipeline`, `TestStream` and real nginx lines |
 
 > The service producing the logs is simulated; the logging, pipeline, data model, model and tests are real.
 
