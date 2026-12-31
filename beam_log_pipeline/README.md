@@ -109,7 +109,7 @@ pip install -r requirements.txt
 python -m logpipe.generate_logs --events 200000 --out data/logs --shards 4
 python -m logpipe.train_model --logs "data/logs/*.gz" --labels data/incident_labels.txt --out model.joblib
 python -m logpipe.pipeline --input "data/logs/*.gz" --model model.joblib --sink local --output out
-pytest -q                                   # 15 tests
+pytest -q                                   # 18 tests
 ```
 
 ## Free run: no billing (Cloud Shell + BigQuery sandbox)
