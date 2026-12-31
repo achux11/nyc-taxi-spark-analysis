@@ -78,6 +78,17 @@ python -m logpipe.pipeline --input "data/logs/*.gz" --model model.joblib --sink 
 pytest -q                                   # 15 tests
 ```
 
+## Free run: no billing (Cloud Shell + BigQuery sandbox)
+
+Runs the same pipeline on real logs without a billing account: Cloud Shell (a free Linux VM) downloads the real
+nginx log, the Beam DirectRunner processes the first 1,000,000 lines, and every output table is loaded into the
+free BigQuery sandbox (tables expire after 60 days).
+
+```bash
+git clone https://github.com/achux11/nyc-taxi-spark-analysis && cd nyc-taxi-spark-analysis/beam_log_pipeline
+bash run_free.sh 2>&1 | tee run_log.txt          # LINES=2000000 bash run_free.sh for more
+```
+
 ## Run it on Google Cloud (Dataflow + BigQuery + Firestore)
 
 One command from **Cloud Shell** (a Linux terminal in the browser) does everything: creates the resources, downloads
