@@ -69,9 +69,9 @@ production alert would fix the threshold to the cost of a missed incident vs. a 
 checkout traffic and miss spikes on fast services. Measuring latency against each service's own median (learned on
 training rows only) fixed most false alarms. The threshold is chosen on a validation split, never on the test rows.
 
-**Known limit:** about half the incidents are 5xx bursts with only moderately higher latency. They look like the 1% of
-normal 5xx errors, so a request-level model cannot tell them apart. Catching them needs time-window features (errors per
-service per minute), the natural next step.
+**Known limit:** at this threshold, fewer than half of the flagged requests are real incidents (45.4% precision).
+Many incidents are 5xx bursts with only moderately higher latency, which look like normal 5xx errors one request at a
+time. Time-window features (errors per service per minute) are the natural next step to raise precision.
 
 ## Run it
 
