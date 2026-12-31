@@ -102,9 +102,19 @@ zone's own recent history (yesterday, same day last week, two weeks ago, average
 compared with the usual **"same day last week"** forecast.
 
 The model predicts **today's trips relative to the zone's 7-day average**, so busy and quiet zones share one scale.
-A first version that predicted raw trip counts lost to the baseline (13.2% vs. 11.4% error on 9.8M trips); the
-relative target and the extra lags were the fix. Tree depth is chosen on a **validation window**, and the final
-**test window is scored once**.
+Tree depth is chosen on a **validation window**, and the final **test window is scored once**.
+
+**Result on real data (Apr–Jun 2023, 9.8M trips, 81 zones, last 3 weeks held out):**
+
+| Forecast | Error on test weeks (WAPE) |
+|---|---|
+| Spark MLlib gradient-boosted trees (depth 6, picked on validation) | 12.9% |
+| Same day last week | **10.0%** |
+
+**The simple baseline won, so it is the one to use.** A first version that predicted raw trip counts also lost
+(13.2% vs. 11.4%). Taxi demand repeats weekly, and with only ~5 weeks of training history after holding out
+validation and test weeks, the trees could not beat "same day last week". More history (a full year, to learn
+seasonality and holidays) is the next thing to try before adding model complexity.
 
 ```bash
 python run_forecast.py --start 2023-01-01 --end 2023-07-01      # writes results/demand_forecast.json
