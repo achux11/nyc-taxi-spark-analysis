@@ -36,7 +36,7 @@ scoring every request with a machine learning model inside the pipeline.
 2. **Does trip speed change what a rider pays, borough by borough?**
 3. **Does the day's temperature change how much riders tip?**
 
-> **About this part:** it started as my Big Data course project at UT Dallas, built with Hive and Spark. The original
+> **About this part:** it started as an earlier analysis built with Hive and Spark. The original
 > code was lost, so I rebuilt it from scratch in PySpark in **November 2026**. It answers the same three questions on
 > public data, and anyone can rerun it.
 
@@ -125,7 +125,7 @@ because percentage errors on tiny zones are meaningless.
 
 ## Findings
 
-From the original course version (Hive + Spark on the TLC trip data, zone lookup and NOAA weather), visualized in **Tableau Public**:
+From the original version (Hive + Spark on the TLC trip data, zone lookup and NOAA weather), visualized in **Tableau Public**:
 
 [![NYC Taxi Demand & Pricing dashboard in Tableau](https://public.tableau.com/static/images/NY/NYCTaxiDemandPricing/NYCTaxiDemandPricing/1.png)](https://public.tableau.com/app/profile/achintya.vamshi.nudurupati1091/viz/NYCTaxiDemandPricing/NYCTaxiDemandPricing)
 
@@ -139,7 +139,7 @@ From the original course version (Hive + Spark on the TLC trip data, zone lookup
 
 **Recommendations:** use rain forecasts to send more taxis to busy zones before storms, and consider rain-based dynamic pricing. Don't forecast tips from temperature; trip and zone patterns matter far more.
 
-*A run of this rebuilt version saves the results as CSVs and charts in `results/`, ready to load into Tableau. Its numbers can differ slightly from the course version, since the months and cleaning rules may not match exactly.*
+*A run of this rebuilt version saves the results as CSVs and charts in `results/`, ready to load into Tableau. Its numbers can differ slightly from the original version, since the months and cleaning rules may not match exactly.*
 
 ---
 
